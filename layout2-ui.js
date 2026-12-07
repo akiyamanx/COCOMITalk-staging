@@ -167,7 +167,7 @@ const Layout2Ui = (() => {
     body.append(_row('🔍', 'ウェブ検索', () => { closeAll(); _click('btn-search'); }));
     body.append(_row('🧠', '記憶管理', () => { closeAll(); _click('btn-open-memory-ui'); }));
     body.append(_row('📁', '記憶インポート', () => { closeAll(); _click('btn-open-memory-import'); }));
-    // 入れ子: 設定（既存の折りたたみカードへ直行）
+    // 入れ子: 設定（既存の折りたたみカードへ直行）。v1.4追記 2026-12-07: 「🔊 はじめの音」(sec-opening)も並べる
     const tg = _row('⚙️', '設定', () => {
       const on = nest.classList.toggle('lx2-nest-on');
       tg.setAttribute('aria-expanded', String(on));
@@ -175,7 +175,7 @@ const Layout2Ui = (() => {
     tg.setAttribute('aria-expanded', 'false');
     tg.append(_el('span', 'lx2-caret', '▾'));
     const nest = _el('div', 'lx2-nest');
-    ['sec-auth', 'sec-models', 'sec-voice', 'sec-memory', 'sec-history', 'sec-walk', 'sec-tokens'].forEach((id) => {
+    ['sec-auth', 'sec-models', 'sec-voice', 'sec-opening', 'sec-memory', 'sec-history', 'sec-walk', 'sec-tokens'].forEach((id) => {
       const sec = $(id); if (!sec) return;
       const h = sec.querySelector('h3');
       const label = (h ? h.textContent : id).trim();

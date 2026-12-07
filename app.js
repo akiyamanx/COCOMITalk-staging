@@ -12,6 +12,7 @@
 // v3.89 2026-10-30 - 登録簿で有効な葵/きみのタブ(.tab)を足す（切替は全部この隠しタブのclick経由なので、無いと選べなかった）＋色
 // v3.90 2026-10-30 - (本体変更なし) 葵/きみを三姉妹と同じ扱いに揃えた版 / v3.91 2026-10-30 - (本体変更なし) 音声を速くした版（voice-fast.js新規 / voice-input v2.6.0 / voice-output v2.8 / stt-model v1.1 / chat-core v2.8） / v3.92 (本体変更なし) 読み上げの鳴り始めを速くした版 / v3.93 (本体変更なし) 返事を受け取りながら読み上げる版 / v3.94 (本体変更なし) 送信までの待ちを短くした版 / v3.95 ⏱にupstream-ttfb・送り直し回数 / v3.96 (本体変更なし) Gemini TTSを受け取りながら鳴らす版 / v3.97 (本体変更なし) TTS stream の送り直し・running判定 / v3.98 (本体変更なし) TTS 429 の休み / v3.99 (本体変更なし) 間を置いた声の拾い直し＋マイク表示 / v4.0 (本体変更なし) 話し始めの頭切れ対策
 // 作成: 葵(Aoi) / 最終更新: 葵(Aoi), 2026-10-30
+// v3.96 2026-12-07 - 起動オープニングに音（_handleSplash が soundKey を渡す。opening.js v1.2・staging専用）
 'use strict';
 /** アプリケーションモジュール */
 const App = (() => {
@@ -96,6 +97,7 @@ const App = (() => {
     try {
       if (window.CocomiOpening && window.CocomiOpening.isSupported()) {
         opening = window.CocomiOpening.start({
+          soundKey: typeof window.CocomiOpening.keyFor === 'function' ? window.CocomiOpening.keyFor('cocomitalk') : undefined, // v3.96 音あり/なしの記憶（staging は _stg 付きで本番と分ける）
           onEnd: (reason) => {
             if (reason === 'error') { legacy(); return; }
             showThenEnter(1000); // オープニング(スキップ含む)の後、ロゴ画面を1秒見せてからアプリへ

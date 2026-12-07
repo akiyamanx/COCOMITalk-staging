@@ -1,6 +1,6 @@
-// COCOMITalk - 起動オープニング(opening*.js)の組み込みテスト
+// COCOMITalk - 起動オープニング(opening*.js)の組み込みテスト（v1.2: はじめの画面・音・記憶・せっていの1枚）
 // このファイルは node --test tests/*.test.js で実行する。DOM/Canvas/AudioContext は手作りモック（実ブラウザ・実音声は使わない）
-// v1.0 作成: 葵(Aoi) / 最終更新: 葵(Aoi), 2026-10-31
+// v1.0 作成: 葵(Aoi) / 最終更新: 葵(Aoi), 2026-12-07
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -43,6 +43,7 @@ function makeEnv({ reduce = false, w = 390, h = 844 } = {}) {
       addEventListener(t, f) { (el.listeners[t] = el.listeners[t] || []).push(f); },
       removeEventListener(t, f) { el.listeners[t] = (el.listeners[t] || []).filter(x => x !== f); },
       setAttribute(k, v) { el.attrs[k] = v; },
+      getAttribute(k) { return k in el.attrs ? el.attrs[k] : null; },
       getContext() { return deep(); },
       click() { (el.listeners.click || []).slice().forEach(f => f({ target: el })); },
     };
@@ -52,7 +53,7 @@ function makeEnv({ reduce = false, w = 390, h = 844 } = {}) {
   const body = mkEl('body');
   const byId = id => { const f = n => (n.id === id ? n : n.children.map(f).find(Boolean)); return f(body) || null; };
   const sb = {
-    console: { log() {}, warn() {}, error() {} },
+    console: { log() {}, warn() {}, error() {}, info() {} },
     performance: { now: () => now },
     innerWidth: w, innerHeight: h, devicePixelRatio: 2,
     CustomEvent: class { constructor(t, o) { this.type = t; this.detail = o && o.detail; } },
@@ -61,6 +62,7 @@ function makeEnv({ reduce = false, w = 390, h = 844 } = {}) {
     requestAnimationFrame: cb => { const id = seq++; raf.push({ id, cb }); return id; },
     cancelAnimationFrame: id => { log.rafCancelled.push(id); const i = raf.findIndex(r => r.id === id); if (i >= 0) raf.splice(i, 1); },
     matchMedia: () => ({ matches: reduce }),
+    localStorage: (() => { const m = new Map(); return { getItem: k => (m.has(k) ? m.get(k) : null), setItem: (k, v) => { m.set(k, String(v)); } }; })(),
     document: {
       body, createElement: mkEl,
       addEventListener(t, f) { (docL[t] = docL[t] || []).push(f); },
@@ -77,7 +79,8 @@ function makeEnv({ reduce = false, w = 390, h = 844 } = {}) {
     close() { log.audioClosed++; return Promise.resolve(); }
     resume() {}
   };
-  for (const n of ['createGain', 'createOscillator', 'createDelay', 'createBiquadFilter', 'createBufferSource']) sb.AudioContext.prototype[n] = () => deep();
+  const audioSrc = fs.readFileSync(path.join(ROOT, 'opening-audio.js'), 'utf8');
+  for (const n of new Set([...audioSrc.matchAll(/\.(create[A-Za-z]+)\(/g)].map(m => m[1]).concat(['createGain', 'createOscillator', 'createDelay', 'createBiquadFilter', 'createBufferSource']))) if (n !== 'createBuffer') sb.AudioContext.prototype[n] = () => deep();
   vm.createContext(sb);
   const env = {
     sb, log, body, byId,
@@ -102,7 +105,7 @@ function fakeEnv(opts = {}) {
   const calls = { render: [], resize: 0, audio: [] };
   env.calls = calls;
   env.sb.CocomiOpeningScene = { DUR: 18.5, create: () => ({ DUR: 18.5, resize() { calls.resize++; }, render(t) { calls.render.push(t); if (opts.renderThrowsAt != null && calls.render.length > opts.renderThrowsAt) throw new Error('boom'); }, time: () => calls.render[calls.render.length - 1] || 0 }) };
-  env.sb.CocomiOpeningAudio = { create: m => { if (opts.audioThrows) throw new Error('no audio'); const a = { muted: m, closed: 0, setMuted(x) { a.muted = x; }, close() { a.closed++; } }; calls.audio.push(a); return a; } };
+  env.sb.CocomiOpeningAudio = { create: (m, o) => { if (opts.audioThrows) throw new Error('no audio'); const a = { muted: m, opts: o || {}, closed: 0, setMuted(x) { a.muted = x; }, fadeOut() {}, close() { a.closed++; } }; calls.audio.push(a); return a; } };
   return env;
 }
 
@@ -114,16 +117,16 @@ test('ファイルが存在し、500行以内・冒頭5行に「このファイ�
     assert.ok(s.split('\n').length <= 500, `${f} は500行以内`);
     assert.ok(/(このファイルは|COCOMITalk)/.test(head), `${f} 冒頭5行に表記`);
     assert.ok(/v[0-9]+\.[0-9]+/.test(s), `${f} にバージョン表記`);
-    assert.ok(/作成: 葵\(Aoi\) \/ 最終更新: 葵\(Aoi\), 2026-10-29/.test(head), `${f} 作成者表記`);
+    assert.ok(new RegExp('作成: 葵\\(Aoi\\) / 最終更新: 葵\\(Aoi\\), ' + (f === 'opening-scene.js' ? '2026-10-29' : '2026-12-07')).test(head), `${f} 作成者表記`); // 映像(scene)は変えていない
   }
-  for (const f of ['app.js', 'sw.js', 'index.html']) assert.ok(/最終更新: 葵\(Aoi\), 2026-(10-(29|30|31)|11-01)/.test(read(f)), f);
+  for (const f of ['app.js', 'sw.js', 'index.html']) assert.ok(/最終更新: 葵\(Aoi\), 2026-(10-(29|30|31)|11-01|12-07)/.test(read(f)), f);
 });
 
-test('sw.js: CACHE_FILES に4ファイルが入り、キャッシュ名は cocomitalk-v4.8（v3.75は残っていない）', () => {
+test('sw.js: CACHE_FILES に4ファイルが入り、キャッシュ名は cocomitalk-v5.1（v3.75は残っていない）', () => {
   const sw = read('sw.js');
   const files = sw.slice(sw.indexOf('const CACHE_FILES'), sw.indexOf('const CACHE_FONTS'));
   for (const f of ALL) assert.ok(files.includes(`'./${f}'`), f);
-  assert.ok(sw.includes("const CACHE_NAME = 'cocomitalk-v5.0';"));
+  assert.ok(sw.includes("const CACHE_NAME = 'cocomitalk-v5.1';"));
   assert.ok(!sw.includes("const CACHE_NAME = 'cocomitalk-v3.75'"));
 });
 
@@ -141,7 +144,10 @@ test('index.html: opening.css を読み、scene→audio→opening→app の順�
 test('外部通信・画面遷移・グローバル汚染なし／元の文言はそのまま', () => {
   for (const f of JS) {
     const s = read(f);
-    assert.ok(!/fetch\(|XMLHttpRequest|WebSocket|sendBeacon|https?:\/\/|location\.href|postMessage|localStorage|\.src\s*=/.test(s.replace(/\/\/[^\n]*/g, '')), `${f} に外部通信/遷移なし`);
+    // opening.js だけは、音の記憶(localStorage)と SVG の名前空間 URL を使う。ほかは外部通信・遷移・記憶なし
+    const code = s.replace(/\/\/[^\n]*/g, '').split('http://www.w3.org/2000/svg').join('');
+    const bad = f === 'opening.js' ? /fetch\(|XMLHttpRequest|WebSocket|sendBeacon|https?:\/\/|location\.href|postMessage|\.src\s*=|indexedDB/ : /fetch\(|XMLHttpRequest|WebSocket|sendBeacon|https?:\/\/|location\.href|postMessage|localStorage|\.src\s*=/;
+    assert.ok(!bad.test(code), `${f} に外部通信/遷移なし`);
     assert.ok(/\(function \(\) \{/.test(s), `${f} はIIFE`);
   }
   const scene = read('opening-scene.js');
@@ -164,21 +170,61 @@ test('CSS: スキップ/ミュートは44px以上のタップ領域、overlayの
 });
 
 // ---------- 制御（偽のscene/audioで） ----------
-test('開始時: ▶再生・スキップ・ミュートがあり、スキップは常時表示。まだ音は鳴らない', () => {
+test('開始時: はじめの画面（タップしてはじめる 🔊／音なしではじめる／スキップ）。まだ音も動きもない', () => {
   const env = fakeEnv();
   let ended = null;
   const c = env.sb.CocomiOpening.start({ onEnd: r => { ended = r; } });
-  assert.ok(c && env.byId('opening-overlay') && env.byId('op-start') && env.byId('op-mute'));
-  const skip = env.byId('op-skip');
-  assert.ok(skip.classList.contains('op-ui') && skip.classList.contains('op-show'), 'スキップは最初から表示');
-  assert.equal(skip.textContent, 'スキップ');
-  assert.equal(env.byId('op-start').children.map(x => x.textContent).join('|'), '▶|再生|SOUND ON 推奨');
-  assert.equal(env.calls.audio.length, 0, 'タップ前は無音');
+  assert.ok(c && env.byId('opening-overlay') && env.byId('op-start') && env.byId('op-alt') && env.byId('op-mute'));
+  assert.equal(env.byId('op-start-label').textContent, 'タップしてはじめる 🔊');
+  assert.equal(env.byId('op-alt').textContent, '🔇 音なしではじめる');
+  assert.equal(env.byId('op-skip').textContent, 'スキップ');
+  assert.ok(!env.byId('opening-overlay').classList.contains('op-playing'), 'まだ再生していない');
+  assert.equal(env.calls.audio.length, 0, 'タップ前は AudioContext を作らない（自動再生しない）');
   assert.equal(env.pending().raf, 0);
   assert.equal(ended, null);
 });
-
-test('スキップ: ▶前でも押したら即 onEnd(skipped)、overlay除去・rAF/timer/リスナー/Audio後片付け', () => {
+test('タップ: その処理の中で音を作り（from:0・音あり）、映像と同時に始まる。記憶は「あり」', () => {
+  const env = fakeEnv();
+  env.sb.CocomiOpening.start({ soundKey: 'cocomitalk.opening.sound_stg', onEnd() {} });
+  env.byId('op-start').click();
+  assert.equal(env.calls.audio.length, 1);
+  assert.equal(env.calls.audio[0].muted, false);
+  assert.equal(env.calls.audio[0].opts.from, 0);
+  assert.ok(env.byId('opening-overlay').classList.contains('op-playing'));
+  assert.ok(env.byId('op-start').classList.contains('op-hide'));
+  assert.equal(env.byId('op-mute').textContent, '🔊 音あり');
+  assert.equal(env.sb.localStorage.getItem('cocomitalk.opening.sound_stg'), 'on');
+  assert.equal(env.pending().raf, 1);
+});
+test('音なしではじめる: AudioContext を作らず、記憶は off。次の起動でも、はじめの画面は出て案内が変わる', () => {
+  const env = fakeEnv();
+  env.sb.CocomiOpening.start({ soundKey: 'k.sound', onEnd() {} });
+  env.byId('op-alt').click();
+  assert.equal(env.calls.audio.length, 0);
+  assert.equal(env.sb.localStorage.getItem('k.sound'), 'off');
+  assert.equal(env.byId('op-mute').hidden, true, '音が無いときは切替ボタンを出さない');
+  env.byId('op-skip').click();
+  assert.equal(env.byId('opening-overlay'), null);
+  env.sb.CocomiOpening.start({ soundKey: 'k.sound', onEnd() {} });
+  assert.equal(env.byId('op-start-label').textContent, 'タップしてはじめる（音なし）');
+  assert.equal(env.byId('op-alt').textContent, '🔊 音ありではじめる');
+  env.byId('op-alt').click();
+  assert.equal(env.calls.audio.length, 1, '「音ありではじめる」で、その回だけ音あり');
+  assert.equal(env.sb.localStorage.getItem('k.sound'), 'on');
+});
+test('記憶のキー: アプリ専用の名前。お試し版(*-staging)のパスでは _stg が付き、本番と混ざらない', () => {
+  const env = fakeEnv();
+  const O = env.sb.CocomiOpening;
+  assert.equal(O.keyFor('cocomitalk'), 'cocomitalk.opening.sound');
+  env.sb.location = { pathname: '/COCOMITalk-staging/' };
+  assert.equal(O.keyFor('cocomitalk'), 'cocomitalk.opening.sound_stg');
+  env.sb.location = { pathname: '/COCOMITalk/' };
+  assert.equal(O.keyFor('cocomitalk'), 'cocomitalk.opening.sound');
+  O.setSound('a', false); assert.equal(O.getSound('a'), false);
+  O.setSound('a', true); assert.equal(O.getSound('a'), true);
+  assert.equal(O.getSound('never-set'), true, '未設定は「あり」');
+});
+test('スキップ: はじめの画面でも再生中でも押したら即 onEnd(skipped)、overlay除去・rAF/timer/リスナー/Audio後片付け', () => {
   const env = fakeEnv();
   const ends = [];
   env.sb.CocomiOpening.start({ onEnd: r => ends.push(r) });
@@ -194,8 +240,7 @@ test('スキップ: ▶前でも押したら即 onEnd(skipped)、overlay除去�
   assert.deepEqual(env.listeners(), { win: 0, doc: 0 });
   assert.equal(env.sb.CocomiOpening.start({ onEnd() {} }) !== null, true, '終了後は再度startできる');
 });
-
-test('スキップ: ▶を押す前・Escキーでも動き、二重にonEndしない', () => {
+test('スキップ: はじめの画面のスキップ・Escキーでも動き、二重にonEndしない。音は作らない', () => {
   const env = fakeEnv();
   const ends = [];
   const c = env.sb.CocomiOpening.start({ onEnd: r => ends.push(r) });
@@ -206,21 +251,17 @@ test('スキップ: ▶を押す前・Escキーでも動き、二重にonEndし�
   assert.deepEqual(ends, ['skipped']);
   assert.equal(env.calls.audio.length, 0);
 });
-
-test('最後まで再生: ▶で音つき開始→18.5秒で最後の画面→保持→フェード→onEnd(ended)→全停止', () => {
+test('最後まで再生: タップで音つき開始→18.5秒で最後の画面→保持→フェード→onEnd(ended)→全停止', () => {
   const env = fakeEnv();
   const ends = [];
   env.sb.CocomiOpening.start({ onEnd: r => ends.push(r) });
   env.byId('op-start').click();
-  assert.equal(env.calls.audio.length, 1);
-  assert.equal(env.calls.audio[0].muted, false);
-  assert.ok(env.byId('op-start').classList.contains('op-hide'));
-  assert.ok(env.byId('op-mute').classList.contains('op-show'));
   for (let t = 100; t <= 19000; t += 500) env.frame(t);
   assert.ok(env.calls.render.some(t => t > 18.4), '最後まで描画した');
   assert.deepEqual(ends, [], '最後の画面を少し見せる');
+  assert.equal(env.byId('op-skip-hint').textContent, 'タップで進む');
   env.advance(1800);
-  assert.ok(env.byId('op-fade').classList.contains('op-on'));
+  assert.ok(env.byId('opening-overlay').classList.contains('op-out'));
   assert.deepEqual(ends, []);
   env.advance(800);
   assert.deepEqual(ends, ['ended']);
@@ -230,36 +271,36 @@ test('最後まで再生: ▶で音つき開始→18.5秒で最後の画面→�
   assert.deepEqual(env.listeners(), { win: 0, doc: 0 });
   assert.equal(env.sb.dispatchEvent && env.log.lastEvent.type, 'cocomi:opening-done');
 });
-
-test('最後の画面をタップすると待たずにフェードして終了。途中のタップでは終わらない', () => {
+test('再生中の画面タップはスキップ。最後の画面のタップは待たずにフェードして終了', () => {
   const env = fakeEnv();
   const ends = [];
   env.sb.CocomiOpening.start({ onEnd: r => ends.push(r) });
-  const canvas = env.byId('op-canvas');
   env.byId('op-start').click();
   env.frame(5000);
-  canvas.click();
-  env.advance(5000);
-  assert.deepEqual(ends, [], '再生の途中では進まない');
-  env.frame(19000);
-  canvas.click(); canvas.click();
-  env.advance(800);
-  assert.deepEqual(ends, ['ended']);
+  env.byId('opening-overlay').click();
+  assert.deepEqual(ends, ['skipped'], '再生の途中のタップはスキップ');
+  const env2 = fakeEnv();
+  const e2 = [];
+  env2.sb.CocomiOpening.start({ onEnd: r => e2.push(r) });
+  env2.byId('op-start').click();
+  env2.frame(19000);
+  env2.byId('opening-overlay').click();
+  env2.advance(800);
+  assert.deepEqual(e2, ['ended']);
 });
-
-test('ミュート切替: 表示と gain 切替。ミュートのまま開始しても音は作られ、close される', () => {
+test('再生中の音の切替: 表示・gain・記憶が変わる', () => {
   const env = fakeEnv();
-  env.sb.CocomiOpening.start({ onEnd() {} });
+  env.sb.CocomiOpening.start({ soundKey: 'k.m', onEnd() {} });
+  env.byId('op-start').click();
   const mute = env.byId('op-mute');
   mute.click();
-  assert.equal(mute.textContent, '♪ サウンド OFF');
-  env.byId('op-start').click();
+  assert.equal(mute.textContent, '🔇 音なし');
   assert.equal(env.calls.audio[0].muted, true);
+  assert.equal(env.sb.localStorage.getItem('k.m'), 'off');
   mute.click();
-  assert.equal(mute.textContent, '♪ サウンド ON');
+  assert.equal(mute.textContent, '🔊 音あり');
   assert.equal(env.calls.audio[0].muted, false);
 });
-
 test('リサイズ: 再生前は静止フレームを描き直す／終了後はリスナーが残らない', () => {
   const env = fakeEnv();
   const c = env.sb.CocomiOpening.start({ onEnd() {} });
@@ -286,7 +327,6 @@ test('フォールバック: scene 未読込 / 2D未対応 / 初期描画の失�
   assert.equal(c.sb.CocomiOpening.start({ onEnd() {} }), null);
   assert.equal(c.byId('opening-overlay'), null);
 });
-
 test('フォールバック: 再生中に描画が例外 → onEnd(error)・全停止（app側が従来スプラッシュへ）', () => {
   const env = fakeEnv({ renderThrowsAt: 3 });
   const ends = [];
@@ -298,44 +338,73 @@ test('フォールバック: 再生中に描画が例外 → onEnd(error)・全�
   assert.equal(env.calls.audio[0].closed, 1);
   assert.deepEqual(env.pending(), { raf: 0, timers: 0 });
 });
-
-test('音が作れない端末: 映像だけで進み、ミュートボタンは出さない', () => {
+test('音が作れない端末: 映像だけで進み、切替ボタンは出さない（無音のまま続く）', () => {
   const env = fakeEnv({ audioThrows: true });
   const ends = [];
   env.sb.CocomiOpening.start({ onEnd: r => ends.push(r) });
   env.byId('op-start').click();
   env.frame(1000);
-  assert.ok(!env.byId('op-mute').classList.contains('op-show'));
+  assert.equal(env.byId('op-mute').hidden, true);
+  assert.equal(env.pending().raf, 1, '映像は続く');
   env.byId('op-skip').click();
   assert.deepEqual(ends, ['skipped']);
 });
-
 test('onEnd が例外を投げても後片付けは済んでいる', () => {
   const env = fakeEnv();
   env.sb.CocomiOpening.start({ onEnd() { throw new Error('x'); } });
   env.byId('op-skip').click();
   assert.equal(env.byId('opening-overlay'), null);
 });
+test('マーク(SVG)が描けない環境でも、はじめの画面は出る', () => {
+  const env = fakeEnv();
+  env.sb.document.createElementNS = () => { throw new Error('no svg'); };
+  assert.ok(env.sb.CocomiOpening.start({ onEnd() {} }));
+  assert.ok(env.byId('op-start-label'));
+});
 
 // ---------- reduced-motion ----------
-test('prefers-reduced-motion: ▶不要・最終フレーム静止・音なし・rAFなし・スキップ可・数秒後に自動で進む', () => {
+test('prefers-reduced-motion: はじめの画面→タップ→最終フレーム静止・rAFなし・音は12秒から・数秒後に自動で進む', () => {
   const env = fakeEnv({ reduce: true });
   const ends = [];
   env.sb.CocomiOpening.start({ onEnd: r => ends.push(r) });
-  assert.deepEqual(env.calls.render, [18.5]);
-  assert.ok(env.byId('op-start').classList.contains('op-hide'));
-  assert.ok(env.byId('op-skip').classList.contains('op-show'));
+  assert.ok(env.byId('opening-overlay').classList.contains('op-reduce'));
+  assert.equal(env.calls.audio.length, 0, 'タップ前は無音');
+  env.byId('op-start').click();
+  assert.deepEqual(env.calls.render.slice(-1), [18.5]);
+  assert.equal(env.calls.audio[0].opts.from, 12);
   assert.equal(env.pending().raf, 0);
-  assert.equal(env.calls.audio.length, 0);
-  env.advance(3000);
+  env.advance(2500);
   assert.deepEqual(ends, []);
-  env.advance(1900);
+  env.advance(1000);
   assert.deepEqual(ends, ['ended']);
   const env2 = fakeEnv({ reduce: true });
   const e2 = [];
   env2.sb.CocomiOpening.start({ onEnd: r => e2.push(r) });
   env2.byId('op-skip').click();
   assert.deepEqual(e2, ['skipped']);
+});
+
+// ---------- せっていの1枚（音あり/なしの切替・もう一度見る） ----------
+test('mountSettings: 切替で記憶が変わり、もう一度見るで はじめの画面が出る。二重に付けない', () => {
+  const env = fakeEnv();
+  const host = env.sb.document.createElement('div');
+  env.body.appendChild(host);
+  const O = env.sb.CocomiOpening;
+  assert.ok(O.mountSettings(host, { soundKey: 's.k' }));
+  assert.equal(O.mountSettings(host, { soundKey: 's.k' }), null, '二重に付けない');
+  const tg = env.byId('opSoundToggle'), rp = env.byId('opSoundReplay');
+  assert.equal(tg.textContent, '🔊 音あり');
+  tg.click();
+  assert.equal(tg.textContent, '🔇 音なし');
+  assert.equal(env.sb.localStorage.getItem('s.k'), 'off');
+  tg.click();
+  assert.equal(env.sb.localStorage.getItem('s.k'), 'on');
+  assert.equal(rp.textContent, '▶ オープニングをもう一度見る');
+  rp.click();
+  assert.ok(env.byId('op-start'), 'もう一度見る→はじめの画面');
+  assert.equal(env.byId('op-start-label').textContent, 'タップしてはじめる 🔊');
+  rp.click(); // 再生中の二重起動はしない
+  assert.equal(env.body.children.filter(c => c.id === 'opening-overlay').length, 1);
 });
 
 // ---------- 本物の scene / audio（モックのCanvas・AudioContext） ----------

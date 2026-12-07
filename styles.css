@@ -439,3 +439,8 @@ input,textarea,select { font-family: inherit; font-size: 16px; }
 }
 .file-preview-zoomable:active { transform: scale(0.95); }
 
+
+/* v3.96 2026-12-07 - 設定の「🔊 はじめの音」: 見出しは設定の折りたたみ側にあるので、カード内の見出しは隠す（文字色は設定の色を引き継ぐ） */
+#sec-opening { order: 8; } /* 並びは layout-panels.css の order に合わせて、いちばん下（履歴の次） */
+#sec-opening .op-sethead { display: none; }
+#sec-opening .op-setcard { margin: 6px 0 0; color: var(--text-primary, #333); }
